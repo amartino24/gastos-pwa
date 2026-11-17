@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseUiXml, type UiNode } from '../android.js';
-import { isLoginScreen, parseHomeBalance, parseStatement, patternGrid } from './mercadopago.js';
+import { isLoginScreen, parseHomeBalance, parseStatement, patternGrid, promoExit } from './mercadopago.js';
 import { patternPoints } from '../android.js';
 
 const node = (text: string, desc = '', id = ''): UiNode => ({ text, desc, id, clickable: false, bounds: [0, 0, 0, 0] });
@@ -45,6 +45,12 @@ describe('mercadopago app parsing', () => {
     ], new Date('2027-01-10T12:00:00'));
     expect(s.cierre).toBe('2027-01-18');
     expect(s.pendientes[0]!.fecha).toBe('2026-12-28');
+  });
+
+  it('finds the way out of a full-screen promo', () => {
+    expect(promoExit([node('Elegimos este seguro para vos'), node('Conocer más'), node('Volver al inicio')])!.text).toBe('Volver al inicio');
+    expect(promoExit([node('Promo'), node('', 'Cerrar')])!.desc).toBe('Cerrar');
+    expect(promoExit([node('Gestionar'), node('', 'Saldo, 1 pesos')])).toBeUndefined();
   });
 
   it('detects the login screen', () => {

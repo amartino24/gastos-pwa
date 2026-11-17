@@ -50,6 +50,14 @@ export function patternGrid(nodes: UiNode[]): UiNode | undefined {
   return nodes.find(n => /^lockPattern(View)?$/.test(n.id));
 }
 
+/** Full-screen promos the app shows on open ("Elegimos este seguro para vos"): their way out, if any. */
+export function promoExit(nodes: UiNode[]): UiNode | undefined {
+  return (
+    nodes.find(n => /^(Volver al inicio|Ahora no|Omitir|Más tarde|No, gracias)$/i.test(n.text.trim())) ??
+    nodes.find(n => /^Cerrar$/i.test(n.desc.trim()))
+  );
+}
+
 export function isLoginScreen(nodes: UiNode[]): boolean {
   return nodes.some(n => /iniciar sesi[oó]n|ingres[aá] tu (e-?mail|usuario)|crear cuenta/i.test(`${n.text} ${n.desc}`));
 }
@@ -130,11 +138,19 @@ export async function runMercadoPago(avd: string): Promise<{ cards: CardSnapshot
     await unlockIfAsked();
     await launchApp(PKG);
     const isHome = (n: UiNode[]) => n.some(x => /^Total hasta hoy/.test(x.desc));
-    let home = await waitForUi(n => isHome(n) || isLoginScreen(n) || !!patternGrid(n), 90_000);
-    if (patternGrid(home)) {
-      // App lock: Mercado Pago asks for the device pattern on open.
-      await unlockIfAsked();
-      home = await waitForUi(n => isHome(n) || isLoginScreen(n), 60_000);
+    const deadline = Date.now() + 120_000;
+    let home: UiNode[] = [];
+    for (;;) {
+      home = await waitForUi(n => isHome(n) || isLoginScreen(n) || !!patternGrid(n) || !!promoExit(n), Math.max(5_000, deadline - Date.now()));
+      if (isHome(home) || isLoginScreen(home)) break;
+      if (Date.now() > deadline) throw new Error('android: la pantalla esperada no cargó');
+      if (patternGrid(home)) {
+        // App lock: Mercado Pago asks for the device pattern on open.
+        await unlockIfAsked();
+      } else {
+        await tapNode(promoExit(home)!);
+        await new Promise(r => setTimeout(r, 1_500));
+      }
     }
     if (isLoginScreen(home)) {
       throw new Error('la sesión de la app venció: abrí el emulador y volvé a iniciar sesión en Mercado Pago');

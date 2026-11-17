@@ -200,7 +200,15 @@ function stayAwake(): void {
 async function main(): Promise<void> {
   stayAwake();
   await ensureHome();
-  if (!(await acquireLock())) {
+  // A manual run (from the app) waits for the running one instead of dropping the request.
+  const waitUntil = Date.now() + (flag('force') ? 15 * 60_000 : 0);
+  let locked = await acquireLock();
+  if (!locked && flag('force')) log('otra corrida en curso, espero a que termine');
+  while (!locked && Date.now() < waitUntil) {
+    await new Promise(r => setTimeout(r, 5_000));
+    locked = await acquireLock();
+  }
+  if (!locked) {
     log('otra corrida en curso, salgo');
     return;
   }
