@@ -1,7 +1,11 @@
 <div class="auto-info">
   <span class="auto-badge" [class.auto-badge-final]="auto().final">
     <mat-icon aria-hidden="true">{{ auto().final ? 'task_alt' : 'sync' }}</mat-icon>
-    {{ auto().final ? 'Resumen cerrado' : 'Estimado' }} · {{ auto().tarjeta }} · {{ ago() }}
+    @if (auto().final) {
+      Resumen cerrado · {{ auto().tarjeta }}
+    } @else {
+      Estimado · {{ auto().tarjeta }} · act. {{ ago() }}
+    }
   </span>
   @if (auto().usd) {
     <span class="auto-split">
