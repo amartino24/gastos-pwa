@@ -170,21 +170,32 @@ interface MovementsAccountResponse {
   };
 }
 
-/** Debit "-1.234,56" / credit "1.234,56" → signed amount (debits negative). */
+/**
+ * Debit "-1.234,56" / credit "1.234,56" → signed amount (debits negative).
+ * The bank's `ID` is a fresh UUID on every response, so it can't identify a movement
+ * across runs; date + amount + balance after it can (two movements never share all three).
+ */
 export function toAccountMovement(m: NonNullable<NonNullable<MovementsAccountResponse['Model']>['Movimientos']>[number]): AccountMovement[] {
   const fecha = m.Fecha ? parseDate(m.Fecha) : null;
   if (!fecha) return [];
   const debit = Math.abs(parseArAmount(m.ImporteDebito));
   const credit = Math.abs(parseArAmount(m.ImporteCredito));
+  const monto = Math.round((credit - debit) * 100) / 100;
+  const saldo = m.SaldoParcial != null && m.SaldoParcial !== '' ? parseArAmount(m.SaldoParcial) : undefined;
   return [{
-    id: m.ID || undefined,
+    id: saldo !== undefined ? galiciaMovementId(fecha, monto, saldo) : undefined,
     fecha,
     descripcion: clean(m.DescripcionAMostrar),
-    monto: Math.round((credit - debit) * 100) / 100,
+    monto,
     moneda: 'ARS',
     pendiente: m.EsMovimientoPendiente || undefined,
-    saldo: m.SaldoParcial != null && m.SaldoParcial !== '' ? parseArAmount(m.SaldoParcial) : undefined,
+    saldo,
   }];
+}
+
+/** Stable id of a Galicia account movement: date, amount and balance after it, in cents. */
+export function galiciaMovementId(fecha: string, monto: number, saldo: number): string {
+  return `${fecha}_${Math.round(monto * 100)}_${Math.round(saldo * 100)}`;
 }
 
 const clean = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, ' ').trim();

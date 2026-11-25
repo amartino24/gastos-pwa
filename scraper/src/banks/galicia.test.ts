@@ -81,8 +81,15 @@ describe('galicia bills and account movements', () => {
 
   it('maps account movements with debits negative', () => {
     expect(toAccountMovement({ ID: 'a', Fecha: '08/11/2026', DescripcionAMostrar: 'Pago tarjeta visa', ImporteDebito: '-1.518.923,09', ImporteCredito: '0,00', SaldoParcial: 23707.5 }))
-      .toEqual([{ id: 'a', fecha: '2026-11-08', descripcion: 'Pago tarjeta visa', monto: -1518923.09, moneda: 'ARS', saldo: 23707.5 }]);
+      .toEqual([{ id: '2026-11-08_-151892309_2370750', fecha: '2026-11-08', descripcion: 'Pago tarjeta visa', monto: -1518923.09, moneda: 'ARS', saldo: 23707.5 }]);
     expect(toAccountMovement({ Fecha: '01/11/2026', DescripcionAMostrar: 'Ingreso', ImporteDebito: '0,00', ImporteCredito: '2.000.000,00', EsMovimientoPendiente: true }))
       .toEqual([{ fecha: '2026-11-01', descripcion: 'Ingreso', monto: 2000000, moneda: 'ARS', pendiente: true }]);
+  });
+
+  it('gives the same id to the same movement across responses (bank ID is a per-response UUID)', () => {
+    const raw = { Fecha: '11/11/2026', DescripcionAMostrar: 'Reintegro', ImporteDebito: '0,00', ImporteCredito: '7.125,00', SaldoParcial: '23.707,16' };
+    const [a] = toAccountMovement({ ...raw, ID: 'ec527c8b-6c0f-4eac-9525-c84146cc5985' });
+    const [b] = toAccountMovement({ ...raw, ID: '9ca2a8d0-9d92-4eee-bce3-6c8d6558bdb7' });
+    expect(a.id).toBe(b.id);
   });
 });
