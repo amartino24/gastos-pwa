@@ -45,16 +45,30 @@ export function parseHomeBalance(nodes: UiNode[]): AccountBalance | null {
   return null;
 }
 
+/**
+ * The app's home, once its card block loaded: the balance row plus the card's "Gestionar".
+ * Structural on purpose: the card's labels change ("Total hasta hoy" → "Total $ … Se debita el …").
+ */
+export function isHome(nodes: UiNode[]): boolean {
+  return parseHomeBalance(nodes) !== null && nodes.some(n => n.text === 'Gestionar');
+}
+
 /** Android's pattern grid: the app lock ("Desbloqueá con PIN o patrón") or the device lock screen. */
 export function patternGrid(nodes: UiNode[]): UiNode | undefined {
   return nodes.find(n => /^lockPattern(View)?$/.test(n.id));
 }
 
 /** Full-screen promos the app shows on open ("Elegimos este seguro para vos"): their way out, if any. */
+/** App lock without its grid yet ("Ingresá a la app con tu PIN o patrón"): its button opens the grid. */
+export function unlockPrompt(nodes: UiNode[]): UiNode | undefined {
+  return nodes.find(n => n.text.trim() === 'Usar PIN o patrón');
+}
+
 export function promoExit(nodes: UiNode[]): UiNode | undefined {
   return (
     nodes.find(n => /^(Volver al inicio|Ahora no|Omitir|Más tarde|No, gracias)$/i.test(n.text.trim())) ??
-    nodes.find(n => /^Cerrar$/i.test(n.desc.trim()))
+    // Close buttons by content-desc, incl. Google Play's in-app update sheet ("Update available" → keep using the app).
+    nodes.find(n => /^(Cerrar|Dismiss update dialog|Descartar el diálogo de actualización)$/i.test(n.desc.trim()))
   );
 }
 
@@ -64,10 +78,14 @@ export function isLoginScreen(nodes: UiNode[]): boolean {
 
 /** The statement screen ("Resúmenes" → "Consultar todos") → the open cycle with its movements. */
 export function parseStatement(nodes: UiNode[], today: Date): CardSnapshot {
-  const dates = nodes.map(n => n.text).find(t => /Cierra el \d{1,2}\/\w{3}/.test(t)) ?? '';
-  const dm = dates.match(/Cierra el (\d{1,2})\/(\w{3}).*Vence el (\d{1,2})\/(\w{3})/);
-  const cierre = dm ? nearYear(SHORT.indexOf(dm[2]!.toLowerCase()) + 1, Number(dm[1]), today) : undefined;
-  const vencimiento = dm ? nearYear(SHORT.indexOf(dm[4]!.toLowerCase()) + 1, Number(dm[3]), today) : undefined;
+  // "Cierra el 18/nov · Vence el 24/nov" while open; once closed only "Vence el 24/nov".
+  const dates = nodes.map(n => n.text).find(t => /Vence el \d{1,2}\/\w{3}/.test(t)) ?? '';
+  const dayMonth = (label: string) => {
+    const m = dates.match(new RegExp(`${label} el (\\d{1,2})\\/(\\w{3})`));
+    return m ? nearYear(SHORT.indexOf(m[2]!.toLowerCase()) + 1, Number(m[1]), today) : undefined;
+  };
+  const cierre = dayMonth('Cierra');
+  const vencimiento = dayMonth('Vence');
 
   const start = nodes.findIndex(n => n.text === 'Movimientos');
   const head = start === -1 ? nodes : nodes.slice(0, start);
@@ -137,16 +155,18 @@ export async function runMercadoPago(avd: string): Promise<{ cards: CardSnapshot
     await wakeAndRevealLock();
     await unlockIfAsked();
     await launchApp(PKG);
-    const isHome = (n: UiNode[]) => n.some(x => /^Total hasta hoy/.test(x.desc));
     const deadline = Date.now() + 120_000;
     let home: UiNode[] = [];
     for (;;) {
-      home = await waitForUi(n => isHome(n) || isLoginScreen(n) || !!patternGrid(n) || !!promoExit(n), Math.max(5_000, deadline - Date.now()));
+      home = await waitForUi(n => isHome(n) || isLoginScreen(n) || !!patternGrid(n) || !!unlockPrompt(n) || !!promoExit(n), Math.max(5_000, deadline - Date.now()));
       if (isHome(home) || isLoginScreen(home)) break;
       if (Date.now() > deadline) throw new Error('android: la pantalla esperada no cargó');
       if (patternGrid(home)) {
         // App lock: Mercado Pago asks for the device pattern on open.
         await unlockIfAsked();
+      } else if (unlockPrompt(home)) {
+        await tapNode(unlockPrompt(home)!);
+        await new Promise(r => setTimeout(r, 1_500));
       } else {
         await tapNode(promoExit(home)!);
         await new Promise(r => setTimeout(r, 1_500));
@@ -160,10 +180,15 @@ export async function runMercadoPago(avd: string): Promise<{ cards: CardSnapshot
     const manage = home.find(n => n.text === 'Gestionar');
     if (!manage) throw new Error('no encontré "Gestionar" de la tarjeta');
     await tapNode(manage);
-    await waitForUi(n => n.length > 10 && n.some(x => /Deslizá|límite disponible/i.test(`${x.text} ${x.desc}`)), 30_000);
-    await swipe(672, 2620, 672, 900);
-    const detail = await waitForUi(n => n.some(x => x.text === 'Consultar todos'), 30_000);
-    await tapNode(detail.find(x => x.text === 'Consultar todos')!);
+    // Card screen → its statement: "Ver movimientos" up top, or (older layout) "Consultar todos" further down.
+    const toStatement = (n: UiNode[]) => n.find(x => /^(Ver movimientos|Consultar todos)$/.test(x.text));
+    const card = await waitForUi(n => n.length > 10 && n.some(x => /Deslizá|límite disponible/i.test(`${x.text} ${x.desc}`)), 30_000);
+    let link = toStatement(card);
+    if (!link) {
+      await swipe(672, 2620, 672, 900);
+      link = toStatement(await waitForUi(n => !!toStatement(n), 30_000));
+    }
+    await tapNode(link!);
     const statement = await waitForUi(n => n.some(x => x.text === 'Movimientos') && n.some(x => AMOUNT.test(x.desc)), 45_000);
 
     // Leave the app on its home for the next run (session stays open).

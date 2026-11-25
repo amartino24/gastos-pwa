@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseUiXml, type UiNode } from '../android.js';
-import { isLoginScreen, parseHomeBalance, parseStatement, patternGrid, promoExit } from './mercadopago.js';
+import { isHome, isLoginScreen, parseHomeBalance, parseStatement, patternGrid, promoExit, unlockPrompt } from './mercadopago.js';
 import { patternPoints } from '../android.js';
 
 const node = (text: string, desc = '', id = ''): UiNode => ({ text, desc, id, clickable: false, bounds: [0, 0, 0, 0] });
@@ -10,6 +10,13 @@ describe('mercadopago app parsing', () => {
     expect(parseHomeBalance([node('', 'Saldo, 1.664 pesos con 33 centavos Rinde 19.8%  Los últimos 12 meses …')]))
       .toEqual({ ARS: 1664.33, USD: 0 });
     expect(parseHomeBalance([node('Hola')])).toBeNull();
+  });
+
+  it('recognizes the home once the card block loaded', () => {
+    const saldo = node('', 'Saldo, 494917 pesos con 17 centavos Rinde 18.9%');
+    expect(isHome([saldo, node('', 'Total $ 493.853,05 Se debita el 24/nov'), node('Gestionar')])).toBe(true);
+    expect(isHome([saldo])).toBe(false);
+    expect(isHome([node('Gestionar')])).toBe(false);
   });
 
   it('reads the statement: dates, totals and movements with cuotas', () => {
@@ -37,6 +44,18 @@ describe('mercadopago app parsing', () => {
     ]);
   });
 
+  it('reads the vencimiento of a closed statement (no "Cierra el" anymore)', () => {
+    const s = parseStatement([
+      node('Total de noviembre'),
+      node('', '493853 pesos argentinos con 05 centavos'),
+      node('Vence el 24/nov Detalle de tu resumen'),
+      node('Movimientos'),
+      node('14 de noviembre'), node('YPF'), node('', '-1000 pesos argentinos'), node('cargo'), node('Consumo'),
+    ], new Date('2026-11-20T12:00:00'));
+    expect(s).toMatchObject({ cierre: undefined, vencimiento: '2026-11-24', totalBanco: { ARS: 493853.05, USD: 0 } });
+    expect(s.pendientes).toEqual([{ fecha: '2026-11-14', descripcion: 'YPF', moneda: 'ARS', monto: 1000 }]);
+  });
+
   it('puts December/January dates in the right year around new year', () => {
     const s = parseStatement([
       node('Cierra el 18/ene · Vence el 24/ene'),
@@ -50,7 +69,14 @@ describe('mercadopago app parsing', () => {
   it('finds the way out of a full-screen promo', () => {
     expect(promoExit([node('Elegimos este seguro para vos'), node('Conocer más'), node('Volver al inicio')])!.text).toBe('Volver al inicio');
     expect(promoExit([node('Promo'), node('', 'Cerrar')])!.desc).toBe('Cerrar');
+    expect(promoExit([node('', 'Update available'), node('', 'Dismiss update dialog'), node('Update')])!.desc).toBe('Dismiss update dialog');
     expect(promoExit([node('Gestionar'), node('', 'Saldo, 1 pesos')])).toBeUndefined();
+  });
+
+  it('finds the button that opens the app-lock grid', () => {
+    expect(unlockPrompt([node('Ingresá a la app con tu PIN o patrón'), node('Usar PIN o patrón'), node('Cerrar sesión')])!.text).toBe('Usar PIN o patrón');
+    expect(unlockPrompt([node('Cerrar sesión')])).toBeUndefined();
+    expect(promoExit([node('Ingresá a la app con tu PIN o patrón'), node('Usar PIN o patrón'), node('Cerrar sesión')])).toBeUndefined();
   });
 
   it('detects the login screen', () => {
