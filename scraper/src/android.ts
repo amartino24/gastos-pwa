@@ -42,7 +42,10 @@ async function booted(): Promise<boolean> {
 /** Boots the AVD headless if no emulator is up. Returns true when it started it (so the caller stops it). */
 export async function ensureEmulator(avd: string): Promise<boolean> {
   if (await booted()) return false;
-  spawn(EMULATOR, ['-avd', avd, '-no-window', '-no-audio', '-no-boot-anim', '-no-snapshot-save'], {
+  // Fixed DNS: by default the emulator keeps the router's DNS from boot, and after the Mac changes
+  // network every lookup fails ("No hay internet" in Mercado Pago) until the emulator restarts.
+  const args = ['-avd', avd, '-no-window', '-no-audio', '-no-boot-anim', '-no-snapshot-save', '-dns-server', '8.8.8.8,1.1.1.1'];
+  spawn(EMULATOR, args, {
     detached: true,
     stdio: 'ignore',
   }).unref();
