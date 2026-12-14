@@ -130,7 +130,13 @@ ref.onSnapshot(
       const r = data[bank];
       if (!r?.requestedAt || r.handledRequest === r.requestedAt || r.requestedAt === inFlight) continue;
       if (queue.some(q => q.bank === bank)) continue;
-      if (Date.now() - Date.parse(r.requestedAt) > MAX_REQUEST_AGE_MS) continue;
+      if (Date.now() - Date.parse(r.requestedAt) > MAX_REQUEST_AGE_MS) {
+        // Too old to run, but close it: left pending, the app keeps the button disabled ("En cola…") forever.
+        void ref.set({ [bank]: { handledRequest: r.requestedAt, state: 'idle' } }, { merge: true })
+          .then(() => log(`${bank}: pedido vencido (${r.requestedAt}), lo descarto`))
+          .catch(err => log(`${bank}: no pude descartar el pedido vencido — ${err instanceof Error ? err.message : String(err)}`));
+        continue;
+      }
       queue.push({ bank, request: r.requestedAt });
     }
     void pump();
