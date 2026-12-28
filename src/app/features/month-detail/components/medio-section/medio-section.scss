@@ -43,7 +43,8 @@
 .item {
   display: flex;
   align-items: center;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 0 10px;
   min-height: 56px;
   padding: 6px 8px 6px 16px;
   border-top: 1px solid var(--g-line-soft);
@@ -138,6 +139,49 @@
   mat-icon { font-size: 18px; width: 18px; height: 18px; }
   &:hover { background: var(--g-line-soft); color: var(--g-ink); }
   &:focus-visible { outline: 2px solid var(--g-accent); }
+}
+
+.sessions {
+  flex-basis: 100%;
+  padding-bottom: 4px;
+}
+
+.dots {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-left: -6px;
+
+  .step { margin-left: auto; }
+  .icon-btn:disabled { opacity: 0.35; cursor: default; }
+}
+
+.dot {
+  width: 36px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+
+  span {
+    width: 22px;
+    height: 22px;
+    box-sizing: border-box;
+    border-radius: 50%;
+    border: 2px solid var(--g-ink-2);
+  }
+  &.done span { background: var(--g-accent); border-color: var(--g-accent); }
+  &:focus-visible { outline: 2px solid var(--g-accent); }
+}
+
+.sessions-hint {
+  font-size: 0.75rem;
+  color: var(--g-ink-2);
+  strong { font-weight: 600; color: var(--g-ink); }
 }
 
 .empty {

@@ -1,6 +1,7 @@
 import {
   BankAccount, ExpenseItem, MEDIOS, Medio, MedioSummary, MonthData, MonthSource, PaidSummary, Template,
 } from '../models';
+import { freshSessions, paidAmount } from './sessions';
 
 export const monthId = (year: number, month: number) => `${year}-${String(month).padStart(2, '0')}`;
 
@@ -52,13 +53,13 @@ export function totalUsd(month: MonthData): number {
 }
 
 export function calcPaidSummary(month: MonthData): PaidSummary {
-  const all: { amount: number; paid?: boolean }[] = [
+  const all: Pick<ExpenseItem, 'amount' | 'paid' | 'sessions'>[] = [
     ...month.items,
     ...month.bankAccounts.map(b => ({ amount: b.total, paid: b.paid })),
   ];
   const paid = all.filter(x => x.paid);
   const totalARS = sum(all.map(x => x.amount));
-  const paidARS = sum(paid.map(x => x.amount));
+  const paidARS = sum(all.map(paidAmount));
   return { totalItems: all.length, paidItems: paid.length, totalARS, paidARS, pendingARS: totalARS - paidARS };
 }
 
@@ -90,7 +91,17 @@ export function buildNewMonth(
     month: args.month,
     exchangeRate: args.exchangeRate,
     // serviceKey travels with the expense so next month's bill updates the same one.
-    items: items.map(i => ({ id: newId(), name: i.name, amount: i.amount, medio: i.medio, ...(i.serviceKey ? { serviceKey: i.serviceKey } : {}) })),
+    items: items.map(i => {
+      const sessions = i.sessions && freshSessions(i.sessions, args.year, args.month);
+      return {
+        id: newId(),
+        name: i.name,
+        amount: sessions ? sessions.price * sessions.count : i.amount,
+        medio: i.medio,
+        ...(i.serviceKey ? { serviceKey: i.serviceKey } : {}),
+        ...(sessions ? { sessions } : {}),
+      };
+    }),
     bankAccounts: accounts.map(b => ({
       id: newId(),
       name: b.name,
@@ -108,7 +119,11 @@ export function buildNewMonth(
 /** Snapshot of a month as the new template: unpaid items, statements at $0 without dates. */
 export function templateFromMonth(month: MonthData): Template {
   return {
-    items: month.items.map(({ id, name, amount, medio, serviceKey }) => ({ id, name, amount, medio, ...(serviceKey ? { serviceKey } : {}) })),
+    items: month.items.map(({ id, name, amount, medio, serviceKey, sessions }) => ({
+      id, name, amount, medio,
+      ...(serviceKey ? { serviceKey } : {}),
+      ...(sessions ? { sessions: { ...sessions, done: [] } } : {}),
+    })),
     bankAccounts: month.bankAccounts.map(({ id, name }) => ({ id, name, total: 0 })),
     paraUsar: { banco: month.balances.banco.paraUsar, efectivo: month.balances.efectivo.paraUsar },
   };

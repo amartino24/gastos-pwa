@@ -14,6 +14,19 @@ export interface ExpenseItem {
   auto?: ExpenseAuto;
   /** Account debit that paid it (see core/domain/reconcile.ts). Once set, never re-marked. */
   paidBy?: PaidBy;
+  /** Paid once per session (therapist, haircut…); `amount` and `paid` follow it (see core/domain/sessions.ts). */
+  sessions?: SessionPlan;
+}
+
+/** Either weekly on a `weekday`, or a fixed number of `times` per month. */
+export interface SessionPlan {
+  price: number;
+  weekday?: number; // 0 = Sunday
+  times?: number;
+  /** Sessions of this month; can be adjusted by hand without changing the frequency. */
+  count: number;
+  /** Day each session was marked as done, oldest first (YYYY-MM-DD). */
+  done: string[];
 }
 
 export interface PaidBy {
