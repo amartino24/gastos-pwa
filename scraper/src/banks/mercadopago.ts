@@ -36,6 +36,13 @@ function nearYear(month: number, day: number, ref: Date): string {
   return `${best.getFullYear()}-${pad(month)}-${pad(day)}`;
 }
 
+/** Year of a movement: the latest one that doesn't put it after `ref` (old cuotas can be many months back). */
+function pastYear(month: number, day: number, ref: Date): string {
+  const y = ref.getFullYear();
+  const year = new Date(y, month - 1, day) <= ref ? y : y - 1;
+  return `${year}-${pad(month)}-${pad(day)}`;
+}
+
 /** Home: "Saldo, 664 pesos con 33 centavos …" */
 export function parseHomeBalance(nodes: UiNode[]): AccountBalance | null {
   for (const n of nodes) {
@@ -72,6 +79,11 @@ export function promoExit(nodes: UiNode[]): UiNode | undefined {
   );
 }
 
+/** Card screen → its statement. The label changes between app versions: "Ver resumen", "Ver movimientos", "Consultar todos". */
+export function statementLink(nodes: UiNode[]): UiNode | undefined {
+  return nodes.find(n => /^(Ver resumen|Ver movimientos|Consultar todos)$/.test(n.text.trim()));
+}
+
 export function isLoginScreen(nodes: UiNode[]): boolean {
   return nodes.some(n => /iniciar sesi[oó]n|ingres[aá] tu (e-?mail|usuario)|crear cuenta/i.test(`${n.text} ${n.desc}`));
 }
@@ -99,7 +111,7 @@ export function parseStatement(nodes: UiNode[], today: Date): CardSnapshot {
     const date = n.text.match(DATE_HEADER);
     if (date) {
       const month = MONTHS.indexOf(date[2]!.toLowerCase()) + 1;
-      fecha = nearYear(month, Number(date[1]), cierre ? new Date(`${cierre}T12:00:00`) : today);
+      fecha = pastYear(month, Number(date[1]), cierre ? new Date(`${cierre}T12:00:00`) : today);
       merchant = '';
       continue;
     }
@@ -180,13 +192,11 @@ export async function runMercadoPago(avd: string): Promise<{ cards: CardSnapshot
     const manage = home.find(n => n.text === 'Gestionar');
     if (!manage) throw new Error('no encontré "Gestionar" de la tarjeta');
     await tapNode(manage);
-    // Card screen → its statement: "Ver movimientos" up top, or (older layout) "Consultar todos" further down.
-    const toStatement = (n: UiNode[]) => n.find(x => /^(Ver movimientos|Consultar todos)$/.test(x.text));
     const card = await waitForUi(n => n.length > 10 && n.some(x => /Deslizá|límite disponible/i.test(`${x.text} ${x.desc}`)), 30_000);
-    let link = toStatement(card);
+    let link = statementLink(card);
     if (!link) {
       await swipe(672, 2620, 672, 900);
-      link = toStatement(await waitForUi(n => !!toStatement(n), 30_000));
+      link = statementLink(await waitForUi(n => !!statementLink(n), 30_000));
     }
     await tapNode(link!);
     const statement = await waitForUi(n => n.some(x => x.text === 'Movimientos') && n.some(x => AMOUNT.test(x.desc)), 45_000);

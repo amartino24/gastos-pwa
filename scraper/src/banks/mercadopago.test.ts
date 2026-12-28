@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseUiXml, type UiNode } from '../android.js';
-import { isHome, isLoginScreen, parseHomeBalance, parseStatement, patternGrid, promoExit, unlockPrompt } from './mercadopago.js';
+import { isHome, isLoginScreen, parseHomeBalance, parseStatement, patternGrid, promoExit, statementLink, unlockPrompt } from './mercadopago.js';
 import { patternPoints } from '../android.js';
 
 const node = (text: string, desc = '', id = ''): UiNode => ({ text, desc, id, clickable: false, bounds: [0, 0, 0, 0] });
@@ -64,6 +64,32 @@ describe('mercadopago app parsing', () => {
     ], new Date('2027-01-10T12:00:00'));
     expect(s.cierre).toBe('2027-01-18');
     expect(s.pendientes[0]!.fecha).toBe('2026-12-28');
+  });
+
+  it('keeps an old cuota in the past when the closing is early in the year', () => {
+    const s = parseStatement([
+      node('Cierra el 18/ene · Vence el 24/ene'),
+      node('Movimientos'),
+      node('9 de mayo'), node('X'), node('', '-10 pesos argentinos'), node('Cuota 8 de 9'),
+    ], new Date('2026-12-28T12:00:00'));
+    expect(s.pendientes[0]!.fecha).toBe('2026-05-09');
+  });
+
+  it('reads rows that also carry a summary of the whole movement', () => {
+    const s = parseStatement([
+      node('Cierra el 18/ene · Vence el 24/ene'),
+      node('Movimientos'),
+      node('9 de diciembre'),
+      node('Tienda, Consumo, 1500 pesos, Cuota 2 de 3'), node('Tienda'), node('', '-1500 pesos argentinos'), node('Consumo'), node('Cuota 2 de 3'),
+    ], new Date('2026-12-28T12:00:00'));
+    expect(s.pendientes).toEqual([{ fecha: '2026-12-09', descripcion: 'Tienda', moneda: 'ARS', monto: 1500, cuota: { actual: 2, total: 3 } }]);
+  });
+
+  it('finds the link to the statement in every known card layout', () => {
+    for (const label of ['Ver resumen', 'Ver movimientos', 'Consultar todos']) {
+      expect(statementLink([node('Últimos movimientos'), node(label)])!.text).toBe(label);
+    }
+    expect(statementLink([node('Últimos movimientos')])).toBeUndefined();
   });
 
   it('finds the way out of a full-screen promo', () => {
