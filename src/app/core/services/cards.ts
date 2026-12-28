@@ -53,10 +53,13 @@ export class CardsService {
       .sort((a, b) => a.bank.localeCompare(b.bank));
   }
 
-  /** All banks' movements, tagged with their bank (for reconciliation). */
+  /**
+   * All banks' movements, tagged with their bank (for reconciliation). From the accumulated
+   * history: the latest read only goes back a few days, and the app may not be opened in between.
+   */
   readonly debits = computed<Debit[]>(() =>
-    (Object.entries(this.accountMovements()) as [ScraperBank, ScrapedAccountMovements | undefined][]).flatMap(
-      ([bank, m]) => (m?.items ?? []).map(i => ({ ...i, bank })),
+    (Object.entries(this.cardsDoc()?.movHist ?? {}) as [ScraperBank, Record<string, Record<string, AccountMovement>> | undefined][]).flatMap(
+      ([bank, months]) => Object.values(months ?? {}).flatMap(m => Object.values(m)).map(i => ({ ...i, bank })),
     ),
   );
 
