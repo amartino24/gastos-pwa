@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HOME_URL, balanceFromHome, toSantanderMovement, toServicePayment } from './santander.js';
+import { HOME_URL, balanceFromHome, reaches, toSantanderMovement, toServicePayment } from './santander.js';
 
 describe('santander toServicePayment', () => {
   it('maps a pending bill', () => {
@@ -61,5 +61,15 @@ describe('santander home', () => {
     expect(balanceFromHome({ products: { accounts: null } })).toBeNull();
     expect(balanceFromHome({})).toBeNull();
     expect(balanceFromHome(null)).toBeNull();
+  });
+});
+
+describe('reaches', () => {
+  const on = (fecha: string) => ({ fecha, descripcion: 'x', monto: -1, moneda: 'ARS' as const });
+
+  it('is true only once a day before `since` shows up, so `since` itself is complete', () => {
+    expect(reaches([], '2026-12-15')).toBe(false);
+    expect(reaches([on('2026-12-28'), on('2026-12-15')], '2026-12-15')).toBe(false);
+    expect(reaches([on('2026-12-15'), on('2026-12-14')], '2026-12-15')).toBe(true);
   });
 });

@@ -28,6 +28,8 @@ const STALE_LOCK_MS = 30 * 60 * 1000;
 const args = process.argv.slice(2);
 const flag = (name: string) => args.includes(`--${name}`);
 const onlyBank = args.find(a => a.startsWith('--bank='))?.split('=')[1];
+/** Reads account movements back to this day (yyyy-mm-dd), to fill a hole in the history by hand. */
+const sinceFlag = args.find(a => a.startsWith('--since='))?.split('=')[1];
 
 const log = (msg: string) => console.log(`${new Date().toISOString()} ${msg}`);
 
@@ -108,7 +110,7 @@ interface BankRun {
   services?: ServicePayment[] | null;
 }
 
-async function runBank(bank: BankId, tarjetas: string[], mode: BrowserMode): Promise<BankRun> {
+async function runBank(bank: BankId, tarjetas: string[], mode: BrowserMode, since?: string): Promise<BankRun> {
   const adapter = ADAPTERS[bank];
   const ctx = await chromium.launchPersistentContext(PATHS.profile(bank), {
     // Full Chromium ("new headless" when headless): the default headless shell is easy for bank anti-fraud to spot.
@@ -148,7 +150,7 @@ async function runBank(bank: BankId, tarjetas: string[], mode: BrowserMode): Pro
         })
       : undefined;
     const rawMovements = adapter.movements
-      ? await adapter.movements(livePage(ctx, page)).catch(err => {
+      ? await adapter.movements(livePage(ctx, page), since).catch(err => {
           log(`${bank}: no se pudieron leer los movimientos — ${err instanceof Error ? err.message.split('\n')[0] : String(err)}`);
           return null;
         })
@@ -169,17 +171,20 @@ async function runBank(bank: BankId, tarjetas: string[], mode: BrowserMode): Pro
  * fails, retries once off-screen and remembers whichever mode succeeded.
  */
 async function runWithFallback(bank: BankId, tarjetas: string[], state: ScraperState, avd?: string): Promise<BankRun> {
+  // Back to 3 days before the last good run: after an outage no day is left without movements.
+  const last = state.lastSuccess[bank];
+  const since = sinceFlag ?? (last ? arDay(new Date(Date.parse(last) - 3 * 86_400_000)) : undefined);
   // Mercado Pago is read from its Android app in the emulator, not from a browser.
   if (bank === 'mercadopago') return runMercadoPago(avd ?? DEFAULT_AVD);
-  if (flag('headed')) return runBank(bank, tarjetas, 'headed');
+  if (flag('headed')) return runBank(bank, tarjetas, 'headed', since);
   const first: BrowserMode = state.mode?.[bank] ?? 'headless';
   try {
-    return await runBank(bank, tarjetas, first);
+    return await runBank(bank, tarjetas, first, since);
   } catch (err) {
     if (first !== 'headless') throw err;
     const msg = err instanceof Error ? err.message.split('\n')[0] : String(err);
     log(`${bank}: falló sin ventana (${msg}); reintento con ventana minimizada`);
-    const result = await runBank(bank, tarjetas, 'offscreen');
+    const result = await runBank(bank, tarjetas, 'offscreen', since);
     state.mode = { ...(state.mode ?? {}), [bank]: 'offscreen' };
     return result;
   }

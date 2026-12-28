@@ -161,6 +161,11 @@ export function toSantanderMovement(m: GqlMovement): AccountMovement[] {
   }];
 }
 
+const MAX_MOVEMENT_PAGES = 40;
+
+/** Whether the list (newest first) already goes back past `since` (yyyy-mm-dd), so that whole day is in it. */
+export const reaches = (list: AccountMovement[], since: string): boolean => list.some(m => m.fecha < since);
+
 const logoutButton = (page: Page) =>
   page.locator('#cerrar-sesion, [aria-label="Cerrar sesión" i], [aria-label="Salir"], button:has-text("Cerrar sesión")').first();
 
@@ -296,13 +301,38 @@ export const santander: BankAdapter = {
     return seen;
   },
 
-  /** Pesos account movements: the accounts page asks GraphQL for `movements` (pesos tab first). */
-  async movements(page) {
+  /**
+   * Pesos account movements: the accounts page asks GraphQL for `movements` (pesos tab first).
+   * It lists the last 7 days, 10 at a time: "Mostrar más movimientos" brings the next page and,
+   * once those run out, another button widens the range to 60 days. Goes back until `since`.
+   */
+  async movements(page, since) {
     const got = firstMovements(page);
     await step('cuentas: volver al inicio', () => goHome(page));
     await step('cuentas: "Ver movimientos"', () => page.getByText(/^\s*Ver movimientos\s*$/i).first().click({ timeout: 20_000 }));
-    const list = await step('cuentas: movimientos', () => got);
-    return list.flatMap(toSantanderMovement);
+    let list = (await step('cuentas: movimientos', () => got)).flatMap(toSantanderMovement);
+
+    const more = page.getByRole('button', { name: /mostrar más movimientos/i });
+    const wider = page.getByRole('button', { name: /consultar movimientos de los últimos/i });
+    const click = async (button: Locator) => {
+      const next = firstMovements(page);
+      next.catch(() => {}); // handled below; avoids an unhandled rejection if the click fails first
+      await button.click({ timeout: 10_000 });
+      return (await next).flatMap(toSantanderMovement);
+    };
+    try {
+      for (let i = 0; since && i < MAX_MOVEMENT_PAGES && !reaches(list, since); i++) {
+        await more.or(wider).first().waitFor({ timeout: 10_000 }).catch(() => {});
+        if (await more.isVisible()) list = [...list, ...(await click(more))];
+        else if (await wider.isVisible()) list = await click(wider); // starts over from today
+        else break;
+        await page.waitForTimeout(500 + Math.random() * 500);
+      }
+    } catch (err) {
+      // Keep the pages already read rather than losing them all.
+      console.log(`santander: movimientos anteriores incompletos — ${err instanceof Error ? err.message.split('\n')[0] : String(err)}`);
+    }
+    return list;
   },
 
   async logout(page) {
