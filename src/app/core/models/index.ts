@@ -96,7 +96,7 @@ export interface SobranteAuto {
   updatedAt: string;
   /** Balance per bank at that time. */
   bancos: Partial<Record<ScraperBank, { ARS: number; USD: number }>>;
-  /** Last value written automatically; a hand-edited sobrante stops being overwritten. */
+  /** Balances minus what the month before still had to pay. A sobrante different from it was edited by hand. */
   applied: number;
 }
 

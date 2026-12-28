@@ -142,7 +142,7 @@ export function refreshOutcome(req: ScrapeRequest, bank: ScrapedBank | undefined
   return { kind: 'ok', nuevos: (bank.tarjetas ?? []).reduce((n, t) => n + t.nuevos, 0) };
 }
 
-/** "Saldo en cuentas hace 2 h: Santander $1.000 · Galicia $500 (+ US$ 51)" */
+/** "Saldo en cuentas hace 2 h: Santander $1.000 · Galicia $500 (+ US$ 51), menos $300 que falta pagar del mes anterior" */
 export function sobranteHint(banco: MedioBalance, now: Date): string | null {
   const auto = banco.sobranteAuto;
   if (!auto) return null;
@@ -150,6 +150,8 @@ export function sobranteHint(banco: MedioBalance, now: Date): string | null {
   const ars = banks.map(([b, v]) => `${SCRAPER_BANK_LABELS[b]} $${Math.round(v.ARS).toLocaleString('es-AR')}`).join(' · ');
   const usd = banks.reduce((n, [, v]) => n + v.USD, 0);
   const usdText = usd ? ` (+ US$ ${usd.toLocaleString('es-AR', { maximumFractionDigits: 2 })})` : '';
-  const edited = banco.sobrante !== auto.applied ? ' · editado a mano' : '';
-  return `Saldo en cuentas ${updatedAgo(auto.updatedAt, now)}: ${ars}${usdText}${edited}`;
+  const edited = banco.sobrante !== auto.applied ? ' · editado a mano (borralo para volver al automático)' : '';
+  const owed = Math.round(banks.reduce((n, [, v]) => n + v.ARS, 0)) - auto.applied;
+  const owedText = owed > 0 ? `, menos $${owed.toLocaleString('es-AR')} que falta pagar del mes anterior` : '';
+  return `Saldo en cuentas ${updatedAgo(auto.updatedAt, now)}: ${ars}${usdText}${owedText}${edited}`;
 }
