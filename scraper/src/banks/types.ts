@@ -101,8 +101,8 @@ export interface BankAdapter {
   services?(page: Page): Promise<ServicePayment[]>;
   /** Account balances (all accounts of the bank, per currency). */
   balances?(page: Page): Promise<AccountBalance>;
-  /** Recent movements of the main pesos account. Runs right after `balances`. */
-  movements?(page: Page): Promise<AccountMovement[]>;
+  /** Movements of the main pesos account, back to `since` (yyyy-mm-dd) if the bank allows. Runs right after `balances`. */
+  movements?(page: Page, since?: string): Promise<AccountMovement[]>;
   /** Best effort; some banks block new logins while a session stays open. */
   logout?(page: Page): Promise<void>;
 }

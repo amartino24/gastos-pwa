@@ -35,6 +35,7 @@ Se abre una ventana. Enter antes de escribir nada (captura del login), logueate 
 
 ```bash
 npm run scrape -- --force --show --bank=galicia   # una corrida a mano (montos solo en tu terminal)
+npm run scrape -- --force --bank=santander --since=2026-12-15   # relee movimientos de cuenta desde ese día (tapa un hueco)
 npm run launchd:install                           # automático + botones de la app
 ```
 
