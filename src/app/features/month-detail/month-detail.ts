@@ -11,6 +11,7 @@ import { MEDIOS } from '../../core/models';
 import { calcPaidSummary, totalUsd, upcomingDue } from '../../core/domain/month-logic';
 import { MedioSectionComponent } from './components/medio-section/medio-section';
 import { BankAccountsComponent } from './components/bank-accounts/bank-accounts';
+import { MonthBalanceComponent } from './components/month-balance/month-balance';
 import { MonthCardsComponent } from './components/month-cards/month-cards';
 import { MonthMovementsComponent } from './components/month-movements/month-movements';
 import { SummaryTableComponent } from './components/summary-table/summary-table';
@@ -25,7 +26,7 @@ import { monthTitle } from '../../shared/utils/months';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     DecimalPipe, MatToolbarModule, MatButtonModule, MatIconModule,
-    MedioSectionComponent, BankAccountsComponent, MonthCardsComponent, MonthMovementsComponent, SummaryTableComponent, MonthHeaderComponent, AppMenuComponent,
+    MedioSectionComponent, BankAccountsComponent, MonthBalanceComponent, MonthCardsComponent, MonthMovementsComponent, SummaryTableComponent, MonthHeaderComponent, AppMenuComponent,
   ],
   templateUrl: './month-detail.html',
   styleUrl: './month-detail.scss',
