@@ -3,8 +3,9 @@ import { FirestoreService } from './firestore.service';
 import { DEFAULT_STATE } from './storage';
 import { migrateState } from '../domain/migration';
 import { applyCardCycles } from '../domain/card-sync';
+import { arDay } from '../../shared/utils/cards';
 import { applyServices } from '../domain/service-sync';
-import { applyBalances } from '../domain/balance-sync';
+import { applyBalances, carryBalance } from '../domain/balance-sync';
 import { Debit, applyReconciliation } from '../domain/reconcile';
 import {
   buildNewMonth, calcPaidSummary, calcSummary, lastExchangeRate, monthId, sortMonthsDesc,
@@ -14,6 +15,7 @@ import {
   AppState, BankAccount, CardCycle, ExpenseItem, ScrapedBalance, ScrapedServices, ScraperBank, Medio, MedioBalance, MedioSummary, MonthData, MonthSource, PaidSummary,
 } from '../models';
 
+const today = () => arDay(new Date().toISOString());
 const uuid = () => crypto.randomUUID();
 
 @Injectable({ providedIn: 'root' })
@@ -74,7 +76,7 @@ export class MonthsService {
   createMonth(year: number, month: number, exchangeRate: number, source: MonthSource): MonthData {
     const s = this.state();
     const newMonth = buildNewMonth({ year, month, exchangeRate, source }, sortMonthsDesc(s.months)[0], s.template, uuid);
-    this.state.update(st => ({ ...st, months: [...st.months, newMonth] }));
+    this.state.update(st => carryBalance({ ...st, months: [...st.months, newMonth] }, today()));
     this.save();
     return newMonth;
   }
@@ -146,11 +148,12 @@ export class MonthsService {
       const next = applyServices(state, s.items, s.updatedAt, uuid, today);
       if (next) { state = next; changed = true; }
     }
-    const withBalances = applyBalances(state, saldos, today);
-    if (withBalances) { state = withBalances; changed = true; }
-    // Last: totals and bills are in place before matching debits against them.
+    // Once totals and bills are in place, match debits against them.
     const reconciled = applyReconciliation(state, debits);
     if (reconciled) { state = reconciled; changed = true; }
+    // Last: what is carried to next month depends on what is still unpaid.
+    const withBalances = applyBalances(state, saldos, today);
+    if (withBalances) { state = withBalances; changed = true; }
     if (!changed) return;
     this.state.set(state);
     this.save();
@@ -162,10 +165,10 @@ export class MonthsService {
   calcPaidSummary(month: MonthData): PaidSummary { return calcPaidSummary(month); }
 
   private patchMonth(id: string, patch: (m: MonthData) => Partial<MonthData>): void {
-    this.state.update(s => ({
+    this.state.update(s => carryBalance({
       ...s,
       months: s.months.map(m => m.id === id ? { ...m, ...patch(m) } : m),
-    }));
+    }, today()));
     this.save();
   }
 

@@ -28,7 +28,9 @@ export class SummaryTableComponent {
   totalUSD = computed(() => totalUsd(this.month()));
 
   setBalance(medio: Medio, field: 'sobrante' | 'paraUsar', el: HTMLInputElement): void {
-    const value = parseArs(el.value);
+    // Clearing a hand-edited sobrante goes back to the one calculated from the bank balances.
+    const auto = field === 'sobrante' ? this.month().balances[medio].sobranteAuto : undefined;
+    const value = auto && !el.value.trim() ? auto.applied : parseArs(el.value);
     el.value = formatArs(value);
     this.monthsService.updateBalance(this.month().id, medio, { [field]: value });
   }

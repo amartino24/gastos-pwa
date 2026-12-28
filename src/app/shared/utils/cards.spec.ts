@@ -96,5 +96,7 @@ describe('card utils', () => {
     };
     expect(sobranteHint(banco, now)).toBe('Saldo en cuentas hace 2 h: Santander $1.000 · Galicia $500 (+ US$ 51)');
     expect(sobranteHint({ ...banco, sobrante: 9 }, now)).toContain('editado a mano');
+    const owing = { ...banco, sobrante: -500, sobranteAuto: { ...banco.sobranteAuto, applied: -500 } };
+    expect(sobranteHint(owing, now)).toContain('(+ US$ 51), menos $2.000 que falta pagar del mes anterior');
   });
 });
