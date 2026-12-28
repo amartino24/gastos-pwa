@@ -9,7 +9,10 @@ const DAY = 86_400_000;
 const norm = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 /** Generic banking words that say nothing about what was paid. */
 const STOP = new Set(['pago', 'pagos', 'debito', 'deb', 'cuenta', 'transferencia', 'automatico', 'servicio', 'servicios', 'por', 'del', 'con']);
-const tokens = (s: string) => norm(s).split(/[^a-z0-9]+/).filter(t => t.length >= 3 && !STOP.has(t));
+/** Names the bank uses for something the user calls otherwise ("Arca ex afip" is the Monotributo). */
+const ALIAS: Record<string, string> = { arca: 'monotributo', afip: 'monotributo' };
+const tokens = (s: string) =>
+  norm(s).split(/[^a-z0-9]+/).filter(t => t.length >= 3 && !STOP.has(t)).map(t => ALIAS[t] ?? t);
 const close = (a: number, b: number, tolerance: number) => Math.abs(a - b) <= Math.max(1, b * tolerance);
 const CARD_PAYMENT = /tarjeta|visa|master|amex|american/i;
 
