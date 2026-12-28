@@ -1,4 +1,4 @@
-import type { Locator, Page, Response } from 'playwright';
+import type { Frame, Locator, Page, Response } from 'playwright';
 import { parseArAmount, parseDate } from '../parse.js';
 import type { AccountBalance, AccountMovement, BankAdapter, CardMovement, CardSnapshot, ServicePayment } from './types.js';
 
@@ -6,11 +6,17 @@ import type { AccountBalance, AccountMovement, BankAdapter, CardMovement, CardSn
  * Santander "Online Banking Personas". The SPA loads card data from its own
  * JSON API (`/obp-servicios/bff/cards/...`); we drive the UI and read those
  * responses instead of parsing HTML.
+ *
+ * Since December 2026 the home is a new app (`/app/current/obpv2/host/home`) that shows the
+ * classic cards and bills sections inside an iframe. The bank turns it on with a feature flag,
+ * so the classic layout is still supported.
  */
 const BASE = 'https://www2.personas.santander.com.ar/obp-webapp/angular/#!';
 const LOGIN_URL = `${BASE}/login`;
 const CARDS_URL = `${BASE}/cards/`;
 const TIMEOUT = 45_000;
+/** Where the bank lands after login: the new home, or the classic one. */
+export const HOME_URL = /\/host\/(home|cards)|#!\/(home|cards)/;
 
 interface ApiCard {
   id: string;
@@ -45,19 +51,50 @@ async function step<T>(name: string, fn: () => Promise<T>): Promise<T> {
   }
 }
 
-/** The home loads obtenerSaldosCuentas right after login: keep its totals per browser context. */
+/** First frame (the page itself or the iframe with a classic section) where `selector` is visible. */
+async function frameWith(page: Page, selector: string, timeoutMs = TIMEOUT): Promise<Frame> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    for (const frame of page.frames()) {
+      const visible = await frame.locator(selector).filter({ visible: true }).count().catch(() => 0);
+      if (visible) return frame;
+    }
+    await page.waitForTimeout(300);
+  }
+  throw new Error(`no apareció ${selector}`);
+}
+
+/** Back to the home with the logo, wherever it is drawn. */
+async function goHome(page: Page): Promise<void> {
+  const logo = '[aria-label="Volver al inicio"]';
+  const frame = await frameWith(page, logo, 10_000);
+  await frame.locator(logo).filter({ visible: true }).first().click({ timeout: 10_000 });
+  await page.waitForTimeout(1_500 + Math.random() * 1_000);
+}
+
+type Amount = number | string | null;
+
+/** Account totals from the home's own request: `dashboard` (new home) or `obtenerSaldosCuentas` (classic). */
+export function balanceFromHome(body: unknown): AccountBalance | null {
+  const b = body as {
+    products?: { accounts?: { balancePesosValue?: Amount; balanceDolaresValue?: Amount } | null };
+    respuesta?: { saldoPesosValue?: Amount; saldoDolaresValue?: Amount };
+  } | null;
+  const accounts = b?.products?.accounts;
+  const ars = accounts ? accounts.balancePesosValue : b?.respuesta?.saldoPesosValue;
+  const usd = accounts ? accounts.balanceDolaresValue : b?.respuesta?.saldoDolaresValue;
+  return ars == null ? null : { ARS: parseArAmount(ars), USD: parseArAmount(usd ?? 0) };
+}
+
+/** The home loads the account balances right after login: keep its totals per browser context. */
 const balancesSeen = new WeakMap<object, AccountBalance>();
 
 function watchBalances(page: Page): void {
   page.context().on('response', async r => {
-    if (!pathOf(r).endsWith('/home/obtenerSaldosCuentas')) return;
+    if (!/\/home\/(dashboard|obtenerSaldosCuentas)$/.test(pathOf(r))) return;
     try {
-      const body = (await r.json()) as { respuesta?: { saldoPesosValue?: number | string; saldoDolaresValue?: number | string } };
-      if (!body.respuesta) return;
-      balancesSeen.set(page.context(), {
-        ARS: parseArAmount(body.respuesta.saldoPesosValue),
-        USD: parseArAmount(body.respuesta.saldoDolaresValue),
-      });
+      const balance = balanceFromHome(await r.json());
+      if (balance) balancesSeen.set(page.context(), balance);
     } catch {
       /* ignore */
     }
@@ -125,7 +162,7 @@ export function toSantanderMovement(m: GqlMovement): AccountMovement[] {
 }
 
 const logoutButton = (page: Page) =>
-  page.locator('#cerrar-sesion, [aria-label="Cerrar sesión"], [aria-label="Salir"], button:has-text("Cerrar sesión")').first();
+  page.locator('#cerrar-sesion, [aria-label="Cerrar sesión" i], [aria-label="Salir"], button:has-text("Cerrar sesión")').first();
 
 export interface ApiPendingPayment {
   codigoEmpresa?: string;
@@ -177,7 +214,7 @@ function toMovement(m: ApiMovement): CardMovement {
   };
 }
 
-async function readDate(page: Page, label: 'Cierre' | 'Vencimiento'): Promise<string | undefined> {
+async function readDate(page: Frame, label: 'Cierre' | 'Vencimiento'): Promise<string | undefined> {
   try {
     const text = await page.locator(`div[aria-label^="${label}:"] p`).nth(1).textContent({ timeout: 5_000 });
     return (text && parseDate(text)) || undefined;
@@ -230,7 +267,7 @@ export const santander: BankAdapter = {
       }
       throw new Error(`login rechazado por el banco (estado ${String(body.estadoRespuesta ?? '?').slice(0, 12)})`);
     }
-    await step('login: esperando el home', () => page.waitForURL(/#!\/(home|cards)/, { timeout: TIMEOUT }));
+    await step('login: esperando el home', () => page.waitForURL(HOME_URL, { timeout: TIMEOUT, waitUntil: 'commit' }));
   },
 
   /** Pending bills from "Pagos y servicios" (card statements excluded: cards are scraped apart). */
@@ -239,10 +276,14 @@ export const santander: BankAdapter = {
     // A hash change or a full reload doesn't load this section reliably.
     const pending = page.waitForResponse(r => pathOf(r).endsWith('/pagos/obtenerPagosPendientes'), { timeout: TIMEOUT });
     pending.catch(() => {});
-    await step('pagos: volver al inicio', () => page.locator('[aria-label="Volver al inicio"]').first().click({ timeout: 10_000 }));
-    await page.waitForTimeout(1_500 + Math.random() * 1_000);
+    await step('pagos: volver al inicio', () => goHome(page));
     await step('pagos: acceso "Pago de servicios"', () =>
-      page.getByText(/^\s*Pago de servicios\s*$/i).first().click({ timeout: 20_000 }),
+      page
+        .locator('[data-testid="quick-action-card-pagos"]')
+        .or(page.getByText(/^\s*Pago de servicios\s*$/i))
+        .filter({ visible: true })
+        .first()
+        .click({ timeout: 20_000 }),
     );
     const res = await step('pagos: pendientes', () => pending);
     const body = (await res.json()) as { respuesta?: { pagosPendientesConVencimiento?: ApiPendingPayment[] } };
@@ -258,8 +299,7 @@ export const santander: BankAdapter = {
   /** Pesos account movements: the accounts page asks GraphQL for `movements` (pesos tab first). */
   async movements(page) {
     const got = firstMovements(page);
-    await step('cuentas: volver al inicio', () => page.locator('[aria-label="Volver al inicio"]').first().click({ timeout: 10_000 }));
-    await page.waitForTimeout(1_500 + Math.random() * 1_000);
+    await step('cuentas: volver al inicio', () => goHome(page));
     await step('cuentas: "Ver movimientos"', () => page.getByText(/^\s*Ver movimientos\s*$/i).first().click({ timeout: 20_000 }));
     const list = await step('cuentas: movimientos', () => got);
     return list.flatMap(toSantanderMovement);
@@ -304,8 +344,8 @@ export const santander: BankAdapter = {
     // Open the cards section by clicking the card tile on the home, like a person would.
     // (A hash change doesn't load the cards micro-frontend; a full goto risks a blank SPA.)
     const wantedDigits = opts.tarjetas[0];
-    const tiles = page.locator('md-card-content.credit-card__content');
-    const tile = wantedDigits ? page.locator(`md-card-content.credit-card__content[aria-label*="${wantedDigits}"]`) : tiles;
+    const digits = wantedDigits ? `[aria-label*="${wantedDigits}"]` : '';
+    const tile = page.locator(`[data-testid^="credit-card-"] a${digits}, md-card-content.credit-card__content${digits}`);
     let cardsResponse = page.waitForResponse(isCardsList, { timeout: TIMEOUT });
     cardsResponse.catch(() => {});
     const hasTile = await tile.first().waitFor({ timeout: 20_000 }).then(() => true, () => false);
@@ -325,8 +365,9 @@ export const santander: BankAdapter = {
     }
     const { cards } = (await listRes.json()) as { cards: ApiCard[] };
 
-    const carousel = page.locator('#carouselId button#boton-selectable-card');
-    await step('tarjetas: carrusel', () => carousel.first().waitFor({ timeout: TIMEOUT }));
+    const slides = '#carouselId button#boton-selectable-card';
+    const section = await step('tarjetas: carrusel', () => frameWith(page, slides));
+    const carousel = section.locator(slides);
 
     // Each titular credit card's movements include its adicionales (same statement).
     const wanted = new Set(opts.tarjetas);
@@ -355,8 +396,8 @@ export const santander: BankAdapter = {
 
       result.push({
         tarjeta: `${BRAND_LABEL[card.brand] ?? card.brand} ···${card.lastFourNumbers}`,
-        cierre: await readDate(page, 'Cierre'),
-        vencimiento: await readDate(page, 'Vencimiento'),
+        cierre: await readDate(section, 'Cierre'),
+        vencimiento: await readDate(section, 'Vencimiento'),
         totalBanco: {
           ARS: data.cards.reduce((n, c) => n + Number(c.arsTotal || 0), 0),
           USD: data.cards.reduce((n, c) => n + Number(c.usdTotal || 0), 0),
