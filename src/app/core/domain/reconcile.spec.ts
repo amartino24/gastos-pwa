@@ -36,6 +36,13 @@ describe('applyReconciliation', () => {
     expect(out.months[0].items.find(i => i.id === 'luz')).toMatchObject({ paid: true });
   });
 
+  it('matches the Monotributo with the ARCA (ex AFIP) debit, also when the amount changed a little', () => {
+    const paid = (monto: number) => applyReconciliation(state, [debit('2026-11-20', 'Debito automatico · Arca ex afip', monto)]);
+    expect(paid(-84613)!.months[0].items.find(i => i.id === 'mono')).toMatchObject({ paid: true });
+    expect(paid(-87500)!.months[0].items.find(i => i.id === 'mono')).toMatchObject({ paid: true });
+    expect(paid(-120000)).toBeNull();
+  });
+
   it('ignores credits, pending, other months, Efectivo and far amounts', () => {
     expect(applyReconciliation(state, [
       debit('2026-11-10', 'Ingreso', 84612.93),
