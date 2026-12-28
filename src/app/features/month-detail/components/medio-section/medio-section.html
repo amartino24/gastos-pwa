@@ -15,8 +15,10 @@
   <ul class="items">
     @for (item of items(); track item.id) {
       <li class="item" [class.paid]="item.paid">
-        <input type="checkbox" class="check" [checked]="item.paid" (change)="togglePaid(item)"
-          [attr.aria-label]="(item.paid ? 'Marcar pendiente: ' : 'Marcar pagado: ') + item.name" />
+        @if (!item.sessions) {
+          <input type="checkbox" class="check" [checked]="item.paid" (change)="togglePaid(item)"
+            [attr.aria-label]="(item.paid ? 'Marcar pendiente: ' : 'Marcar pagado: ') + item.name" />
+        }
         <div class="name-col">
           <input class="name" [value]="item.name" aria-label="Nombre del gasto"
             (blur)="rename(item, $any($event.target).value)" />
@@ -39,7 +41,7 @@
         <div class="amount">
           <label class="amount-field">
             <span aria-hidden="true">$</span>
-            <input type="text" inputmode="numeric" [value]="fmtArs(item.amount)"
+            <input type="text" inputmode="numeric" [value]="fmtArs(item.amount)" [readonly]="!!item.sessions"
               [attr.aria-label]="'Monto ' + item.name"
               (change)="setAmount(item, $any($event.target))" />
           </label>
@@ -48,14 +50,48 @@
           }
         </div>
         <div class="actions">
-          <button type="button" class="icon-btn" (click)="moveToOther(item)"
-            [attr.aria-label]="'Mover ' + item.name + ' a ' + otherLabel()" [title]="'Mover a ' + otherLabel()">
-            <mat-icon aria-hidden="true">swap_horiz</mat-icon>
+          <button type="button" class="icon-btn" [matMenuTriggerFor]="menu" [attr.aria-label]="'Opciones de ' + item.name">
+            <mat-icon aria-hidden="true">more_vert</mat-icon>
           </button>
-          <button type="button" class="icon-btn" (click)="remove(item)" [attr.aria-label]="'Eliminar ' + item.name">
-            <mat-icon aria-hidden="true">close</mat-icon>
-          </button>
+          <mat-menu #menu="matMenu" xPosition="before">
+            @if (!item.serviceKey) {
+              <button mat-menu-item type="button" (click)="editSessions(item)">
+                <mat-icon aria-hidden="true">event_repeat</mat-icon>
+                {{ item.sessions ? 'Editar sesiones' : 'Pagar por sesiones' }}
+              </button>
+            }
+            <button mat-menu-item type="button" (click)="moveToOther(item)">
+              <mat-icon aria-hidden="true">swap_horiz</mat-icon> Mover a {{ otherLabel() }}
+            </button>
+            <button mat-menu-item type="button" (click)="remove(item)">
+              <mat-icon aria-hidden="true">close</mat-icon> Eliminar
+            </button>
+          </mat-menu>
         </div>
+        @if (item.sessions; as plan) {
+          <div class="sessions">
+            <div class="dots" role="group" [attr.aria-label]="'Sesiones de ' + item.name">
+              @for (day of slots(item); track $index) {
+                <button type="button" class="dot" [class.done]="day" [attr.aria-pressed]="!!day"
+                  [attr.aria-label]="'Sesión ' + ($index + 1) + (day ? ', hecha el ' + shortDate(day) : ', pendiente')"
+                  [title]="day ? shortDate(day) : 'Marcar hecha'" (click)="tapSession(item, $index)">
+                  <span></span>
+                </button>
+              }
+              <button type="button" class="icon-btn step" (click)="changeSessions(item, -1)"
+                [disabled]="plan.count <= 1 || plan.count <= plan.done.length" [attr.aria-label]="'Una sesión menos de ' + item.name">
+                <mat-icon aria-hidden="true">remove</mat-icon>
+              </button>
+              <button type="button" class="icon-btn" (click)="changeSessions(item, 1)" [attr.aria-label]="'Una sesión más de ' + item.name">
+                <mat-icon aria-hidden="true">add</mat-icon>
+              </button>
+            </div>
+            <span class="sessions-hint">
+              {{ plan.done.length }} de {{ plan.count }} · ${{ fmtArs(plan.price) }} c/u
+              @if (item.paid) { · completo } @else { · <strong>faltan ${{ fmtArs(item.amount - paidAmount(item)) }}</strong> }
+            </span>
+          </div>
+        }
       </li>
     } @empty {
       <li class="empty">Sin gastos en {{ label() }}</li>

@@ -5,7 +5,7 @@ const norm = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCas
 
 /** Linked expense first, then one named like the company. */
 function findItem(items: ExpenseItem[], s: ServicePayment): ExpenseItem | undefined {
-  return items.find(i => i.serviceKey === s.key) ?? items.find(i => !i.serviceKey && norm(i.name) === norm(s.empresa));
+  return items.find(i => i.serviceKey === s.key) ?? items.find(i => !i.serviceKey && !i.sessions && norm(i.name) === norm(s.empresa));
 }
 
 function applyToItem(item: ExpenseItem, s: ServicePayment, rate: number, updatedAt: string, today: string): ExpenseItem {

@@ -33,6 +33,7 @@ function matchStatement(account: BankAccount, debits: Debit[]): Debit | undefine
 
 /** Expense paid by a debit in its month: same amount (±0.5%), or a similar name and ±5%. */
 function matchExpense(item: ExpenseItem, month: MonthData, debits: Debit[]): Debit | undefined {
+  if (item.sessions) return undefined; // Marked session by session, not by the month's total.
   if (item.paid || item.paidBy || item.medio !== 'banco' || item.amount <= 0) return undefined;
   const words = new Set([...tokens(item.name), ...tokens(item.auto?.empresa ?? '')]);
   return debits.find(d => {
