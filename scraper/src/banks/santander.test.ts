@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { toSantanderMovement, toServicePayment } from './santander.js';
+import { HOME_URL, balanceFromHome, toSantanderMovement, toServicePayment } from './santander.js';
 
 describe('santander toServicePayment', () => {
   it('maps a pending bill', () => {
@@ -40,5 +40,26 @@ describe('santander toSantanderMovement', () => {
     const [m] = toSantanderMovement({ content: { date: { value: '01/11/2026' }, description: { title: 'Sueldo' }, csueldo: { value: null }, ccorriente: { currency: 'ars', value: 1000 } } });
     expect(m).toMatchObject({ descripcion: 'Sueldo', monto: 1000 });
     expect(toSantanderMovement({ content: { date: { value: '01/11/2026' }, csueldo: { value: null } } })).toEqual([]);
+  });
+});
+
+describe('santander home', () => {
+  const base = 'https://www2.personas.santander.com.ar';
+
+  it('recognizes the new and the classic home, not the login', () => {
+    expect(`${base}/app/current/obpv2/host/home`).toMatch(HOME_URL);
+    expect(`${base}/obp-webapp/angular/#!/home`).toMatch(HOME_URL);
+    expect(`${base}/obp-webapp/angular/#!/login`).not.toMatch(HOME_URL);
+  });
+
+  it('reads the balances of either home', () => {
+    expect(balanceFromHome({ products: { accounts: { balancePesosValue: 1500.5, balanceDolaresValue: 20 } } })).toEqual({ ARS: 1500.5, USD: 20 });
+    expect(balanceFromHome({ respuesta: { saldoPesosValue: '1.500,50', saldoDolaresValue: null } })).toEqual({ ARS: 1500.5, USD: 0 });
+  });
+
+  it('gives no balance when the home comes without accounts', () => {
+    expect(balanceFromHome({ products: { accounts: null } })).toBeNull();
+    expect(balanceFromHome({})).toBeNull();
+    expect(balanceFromHome(null)).toBeNull();
   });
 });
